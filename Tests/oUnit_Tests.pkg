@@ -10,5 +10,8 @@ Object oWorkspace_Tests is a cTestFixture
     // *** Test files below - one Use line per subject: ***
     Use oLineScanner-Tests.pkg
     Use oFileWalk-Tests.pkg
+    Use oEncodingHelpers-Tests.pkg
+    Use oRefactorFileIO-Tests.pkg
+    Use oSwsFileReader-Tests.pkg
 
 End_Object

@@ -1,0 +1,182 @@
+// The .sws reader (SwsFileReader.pkg): rfReadSwsJsonFile on every section in both forms, and rfCanonicalPath.
+Use TestFolder.pkg
+Use RefactorFileIO.pkg
+Use SwsFileReader.pkg
+
+Object oSwsFileReader_Tests is a cTestFixture
+    Set psTestFixtureName to "Sws file reader"
+
+
+    // ---- rfCanonicalPath ----------
+
+    {Published = True}
+    Procedure Canonicalize_DotAndDotDot
+        String sResult
+        Get rfCanonicalPath "E:\A\B\..\.\C" to sResult
+        Send AssertSAreEqual "E:\A\C" sResult
+    End_Procedure
+
+    {Published = True}
+    Procedure Canonicalize_TrailingParentAndBackslash
+        String sResult
+        Get rfCanonicalPath "E:\A\StudioLibrary\..\" to sResult
+        Send AssertSAreEqual "E:\A" sResult
+    End_Procedure
+
+    // ".." can never pop the drive itself
+    {Published = True}
+    Procedure Canonicalize_NeverPopsTheDrive
+        String sResult
+        Get rfCanonicalPath "E:\A\..\..\..\B" to sResult
+        Send AssertSAreEqual "E:\B" sResult
+    End_Procedure
+
+    {Published = True}
+    Procedure Canonicalize_DoubleBackslashAndBlank
+        String sResult
+        Get rfCanonicalPath "  E:\A\\B\  " to sResult
+        Send AssertSAreEqual "E:\A\B" sResult
+        Get rfCanonicalPath "   " to sResult
+        Send AssertSAreEqual "" sResult
+    End_Procedure
+
+    // ---- rfReadSwsJsonFile ---------
+
+    // The temp folder, a subfolder of its own
+    Function _SwsTestFile String sName Returns String
+        String sRoot
+        Boolean bOk
+        Move (srTestFolder() + "Sws\") to sRoot
+        Move (rfDirectoryCreateEx(sRoot, False)) to bOk
+        Function_Return (sRoot + sName)
+    End_Function
+
+    Procedure _WriteLines String sFile String[] asLines
+        Integer iCh i
+        Boolean bOk
+        Move (rfDeleteFile(sFile)) to bOk
+        Move (rfOpenOutput(sFile)) to iCh
+        If (iCh >= 0) Begin
+            For i from 0 to (SizeOfArray(asLines) - 1)
+                Writeln channel iCh asLines[i]
+            Loop
+            Send rfCloseOutput iCh
+        End
+    End_Procedure
+
+    // Every section the reader knows, each in both its string and its object form
+    {Published = True}
+    Procedure ReadSws_FullFile
+        String sFile
+        String[] asLines
+        Boolean bOk
+        tSwsFile Sws
+
+        Get _SwsTestFile "Full.sws" to sFile
+        Move '{' to asLines[0]
+        Move '  "workspaceName": "Test WS",' to asLines[1]
+        Move '  "df": 26.0,' to asLines[2]
+        Move '  "description": "A test",' to asLines[3]
+        Move '  "no-update-html": true,' to asLines[4]
+        Move '  "paths": { "appSrc": ["AppSrc", "AppSrc2"], "programs": "Bin", "fileList": "Data\\Files.cfg" },' to asLines[5]
+        Move '  "dependencies": [ "..\\Lib\\Lib.sws", { "source": "https://example.com/x.git", "version": "1.2.3", "sws": "X.sws" } ],' to asLines[6]
+        Move '  "overrides": { "LibA": "2.0.0", "LibB": { "version": "3.1.0", "htmlIncludes": true } },' to asLines[7]
+        Move '  "projects": [ "App.src", { "name": "Tests.src", "testProject": true } ],' to asLines[8]
+        Move '  "studio": { "conditionals": { "Is$WebApp": true, "Debug": false }, "preferredClasses": { "Button": { "class": "cMyButton", "file": "cMyButton.pkg" } } },' to asLines[9]
+        Move '  "package": { "version": { "major": 1, "minor": 4, "revision": 7 }, "df-min": 25.0, "install": [ "a.dll", { "path": "b.dll" } ], "htmlIncludes": [ "x.js", { "file": "y.mjs", "type": "mjs", "async": true } ] }' to asLines[10]
+        Move '}' to asLines[11]
+        Send _WriteLines sFile asLines
+
+        Get vFilePathExists sFile to bOk
+        If (bOk) Get rfReadSwsJsonFile sFile to Sws
+        Send Assert bOk "the test file was not written"
+        Send AssertSAreEqual "Test WS" Sws.sWorkspaceName
+        Send Assert (Sws.sDfVersion <> "") "df was not read"
+        Send AssertSAreEqual "A test" Sws.sDescription
+        Send Assert (Sws.bNoUpdateHtml = True) "no-update-html"
+        // paths: an array, a plain string, a single value, and the defaults for the rest
+        Send AssertIAreEqual 2 (SizeOfArray(Sws.Paths.asAppSrc))
+        Send AssertSAreEqual "AppSrc2" Sws.Paths.asAppSrc[1]
+        Send AssertSAreEqual "Bin" Sws.Paths.asPrograms[0]
+        Send AssertSAreEqual "Data\Files.cfg" Sws.Paths.sFileList
+        Send AssertSAreEqual "DDSrc" Sws.Paths.asDdSrc[0]
+        Send AssertSAreEqual "Programs\Config.ws" Sws.Paths.sConfigFile
+        // dependencies
+        Send AssertIAreEqual 2 (SizeOfArray(Sws.aDependencies))
+        Send Assert (Sws.aDependencies[0].bIsObject = False) "dependency 0 is a string"
+        Send AssertSAreEqual "..\Lib\Lib.sws" Sws.aDependencies[0].sPath
+        Send Assert (Sws.aDependencies[1].bIsObject = True) "dependency 1 is an object"
+        Send AssertSAreEqual "https://example.com/x.git" Sws.aDependencies[1].sSource
+        Send AssertSAreEqual "1.2.3" Sws.aDependencies[1].sVersion
+        Send AssertSAreEqual "X.sws" Sws.aDependencies[1].sSws
+        // overrides
+        Send AssertIAreEqual 2 (SizeOfArray(Sws.aOverrides))
+        Send AssertSAreEqual "LibA" Sws.aOverrides[0].sKey
+        Send AssertSAreEqual "2.0.0" Sws.aOverrides[0].sVersion
+        Send AssertSAreEqual "3.1.0" Sws.aOverrides[1].sVersion
+        Send Assert (Sws.aOverrides[1].bHtmlIncludes = True) "override htmlIncludes"
+        // projects
+        Send AssertIAreEqual 2 (SizeOfArray(Sws.aProjects))
+        Send AssertSAreEqual "App.src" Sws.aProjects[0].sName
+        Send AssertSAreEqual "Tests.src" Sws.aProjects[1].sName
+        Send Assert (Sws.aProjects[1].bTestProject = True) "testProject"
+        // studio
+        Send AssertIAreEqual 2 (SizeOfArray(Sws.Studio.aConditionals))
+        Send AssertSAreEqual "Is$WebApp" Sws.Studio.aConditionals[0].sName
+        Send Assert (Sws.Studio.aConditionals[0].bValue = True) "conditional 0 is true"
+        Send Assert (Sws.Studio.aConditionals[1].bValue = False) "conditional 1 is false"
+        Send AssertSAreEqual "cMyButton" Sws.Studio.aPreferredClasses[0].sClass
+        Send AssertSAreEqual "cMyButton.pkg" Sws.Studio.aPreferredClasses[0].sFile
+        // package
+        Send AssertSAreEqual "1.4.7" Sws.Package.sVersion
+        Send Assert (Sws.Package.sDfMin <> "") "df-min was not read"
+        Send AssertIAreEqual 2 (SizeOfArray(Sws.Package.aInstall))
+        Send AssertSAreEqual "b.dll" Sws.Package.aInstall[1].sPath
+        Send AssertIAreEqual 2 (SizeOfArray(Sws.Package.aHtmlIncludes))
+        Send AssertSAreEqual "x.js" Sws.Package.aHtmlIncludes[0].sFile
+        Send AssertSAreEqual "mjs" Sws.Package.aHtmlIncludes[1].sType
+        Send Assert (Sws.Package.aHtmlIncludes[1].bAsync = True) "htmlIncludes async"
+
+        Move (rfDeleteFile(sFile)) to bOk
+    End_Procedure
+
+    // A package version written as a plain string
+    {Published = True}
+    Procedure ReadSws_PackageVersionString
+        String sFile
+        String[] asLines
+        Boolean bOk
+        tSwsFile Sws
+
+        Get _SwsTestFile "PkgVer.sws" to sFile
+        Move '{ "df": 26.0, "package": { "version": "2.0.1" } }' to asLines[0]
+        Send _WriteLines sFile asLines
+        Get vFilePathExists sFile to bOk
+        If (bOk) Get rfReadSwsJsonFile sFile to Sws
+        Send Assert bOk "the test file was not written"
+        Send AssertSAreEqual "2.0.1" Sws.Package.sVersion
+        Send AssertSAreEqual "AppSrc" Sws.Paths.asAppSrc[0]
+        Move (rfDeleteFile(sFile)) to bOk
+    End_Procedure
+
+    // A file that is not JSON (an INI .sws): nothing read, and no defaults filled in to mask it
+    {Published = True}
+    Procedure ReadSws_NotJson
+        String sFile
+        String[] asLines
+        Boolean bOk
+        tSwsFile Sws
+
+        Get _SwsTestFile "Ini.sws" to sFile
+        Move "[Properties]" to asLines[0]
+        Move "Description=Old style" to asLines[1]
+        Send _WriteLines sFile asLines
+        Get vFilePathExists sFile to bOk
+        If (bOk) Get rfReadSwsJsonFile sFile to Sws
+        Send Assert bOk "the test file was not written"
+        Send AssertSAreEqual "" Sws.sDfVersion
+        Send AssertIAreEqual 0 (SizeOfArray(Sws.Paths.asAppSrc))
+        Move (rfDeleteFile(sFile)) to bOk
+    End_Procedure
+
+End_Object

@@ -1,0 +1,17 @@
+// srTestFolder - the scratch folder the file tests write into: a subfolder of the Windows temp folder,
+// never the repository.
+Use vWin32fh.pkg
+Use RefactorFileIO.pkg
+
+#IFNDEF get_srTestFolder
+Function srTestFolder Global Returns String
+    String sTemp sRoot
+    Boolean bOk
+    Get_Environment "TEMP" to sTemp
+    Move (Trim(sTemp)) to sTemp
+    If (sTemp = "") Error DFERR_PROGRAM "srTestFolder: the TEMP environment variable is empty"
+    Move (vFolderFormat(sTemp) + "DFSourceReaderTests\") to sRoot
+    Move (rfDirectoryCreateEx(sRoot, False)) to bOk
+    Function_Return sRoot
+End_Function
+#ENDIF

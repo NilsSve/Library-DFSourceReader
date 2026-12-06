@@ -1,0 +1,324 @@
+// The file helpers (RefactorFileIO.pkg): renames, the read-only attribute, write failures, data URIs, file heads.
+// Taken out of DFRefactor with the code; its engine tests (which files a run drops) stayed there.
+Use TestFolder.pkg
+Use RefactorFileIO.pkg
+Use cEncodingHelpers.pkg
+
+Object oRefactorFileIO is a cTestFixture
+    Set psFunctionName to "RefactorFileIO"
+
+    Function ScratchFile String sStem Returns String
+        String sDataPath
+        Move (srTestFolder()) to sDataPath
+        Function_Return (sDataPath + sStem)
+    End_Function
+
+    // Writes a one-line file and marks it READ-ONLY. Returns the path.
+    Function MakeReadOnlyScratch String sStem Returns String
+        String sFile
+        String[] asLine
+        Boolean bOk
+        Integer iAttr iOk
+        Get ScratchFile sStem to sFile
+        Move "original" to asLine[0]
+        Move (rfClearFileReadOnly(sFile)) to bOk          // a previous failed run may have left it
+        Get rfWriteEncodedFileFromStringArray (&asLine) sFile C_NewLine False to bOk
+        Send Assert bOk
+        Move (rfGetFileAttributesW(sFile)) to iAttr
+        Move (rfSetFileAttributesW(sFile, (iAttr ior FILE_ATTRIBUTE_READONLY))) to iOk
+        Send Assert (iOk <> 0)
+        Function_Return sFile
+    End_Function
+
+    Procedure DropScratch String sFile
+        Boolean bVoid
+        Move (rfClearFileReadOnly(sFile)) to bVoid
+        Move (rfDeleteFile(sFile)) to bVoid
+    End_Procedure
+
+    // rfRenameFile - the primitive the board's "Rename them" rests on. What is pinned here is not
+    // that a rename works, but the three answers that make it SAFE to automate: it refuses to
+    // overwrite (so an earlier retire is never destroyed), it reports a missing source instead of
+    // silently doing nothing, and it leaves the original in place whenever it returns a reason.
+    {Published = True}
+    Procedure rfRenameFile_RenamesAndReportsEmpty
+        String sFrom sTo sWhy
+        String[] asLine
+        Boolean bOk
+        Get ScratchFile "_RnTest1.tmp" to sFrom
+        Get ScratchFile "_RnTest1.tmp.shadowed" to sTo
+        Send DropScratch sFrom
+        Send DropScratch sTo
+        Move "original" to asLine[0]
+        Get rfWriteEncodedFileFromStringArray (&asLine) sFrom C_NewLine False to bOk
+        Send Assert bOk
+        Move (rfRenameFile(sFrom, sTo)) to sWhy
+        Send Assert (sWhy = "")
+        Send Assert (rfGetFileAttributesW(sFrom) = INVALID_FILE_ATTRIBUTES)   // gone from the old name
+        Send Assert (rfGetFileAttributesW(sTo) <> INVALID_FILE_ATTRIBUTES)    // ...and present at the new one
+        Send DropScratch sTo
+    End_Procedure
+
+    // THE GUARD THAT MAKES THE UNDO REAL: a second retire must not clobber the first one's file,
+    // because that file is the only copy the user can rename back.
+    {Published = True}
+    Procedure rfRenameFile_RefusesToOverwriteAndKeepsBoth
+        String sFrom sTo sWhy
+        String[] asLine
+        Boolean bOk
+        Get ScratchFile "_RnTest2.tmp" to sFrom
+        Get ScratchFile "_RnTest2.tmp.shadowed" to sTo
+        Send DropScratch sFrom
+        Send DropScratch sTo
+        Move "newer" to asLine[0]
+        Get rfWriteEncodedFileFromStringArray (&asLine) sFrom C_NewLine False to bOk
+        Move "the copy already retired" to asLine[0]
+        Get rfWriteEncodedFileFromStringArray (&asLine) sTo C_NewLine False to bOk
+        Move (rfRenameFile(sFrom, sTo)) to sWhy
+        Send Assert (sWhy contains "already exists")
+        Send Assert (rfGetFileAttributesW(sFrom) <> INVALID_FILE_ATTRIBUTES)  // source untouched
+        Send Assert (rfGetFileAttributesW(sTo) <> INVALID_FILE_ATTRIBUTES)    // destination untouched
+        Send DropScratch sFrom
+        Send DropScratch sTo
+    End_Procedure
+
+    {Published = True}
+    Procedure rfRenameFile_MissingSourceSaysSo
+        String sFrom sTo sWhy
+        Get ScratchFile "_RnTest_DoesNotExist.tmp" to sFrom
+        Get ScratchFile "_RnTest_DoesNotExist.tmp.shadowed" to sTo
+        Move (rfRenameFile(sFrom, sTo)) to sWhy
+        Send Assert (sWhy contains "no longer there")
+    End_Procedure
+
+    {Published = True}
+    Procedure rfIsFileReadOnly_RoundTrip
+        String sFile
+        Boolean bOk
+        Get MakeReadOnlyScratch "_RoTest1.tmp" to sFile
+        Send Assert (rfIsFileReadOnly(sFile) = True)
+        Move (rfClearFileReadOnly(sFile)) to bOk
+        Send Assert bOk
+        Send Assert (rfIsFileReadOnly(sFile) = False)
+        Send DropScratch sFile
+    End_Procedure
+
+    // A missing file is not "read-only" - that distinction belongs to rfWriteFailureReason.
+    {Published = True}
+    Procedure rfIsFileReadOnly_MissingFileIsFalse
+        String sFile
+        Get ScratchFile "_RoTest_DoesNotExist.tmp" to sFile
+        Send Assert (rfIsFileReadOnly(sFile) = False)
+        Send Assert (rfClearFileReadOnly(sFile) = False)
+    End_Procedure
+
+    {Published = True}
+    Procedure rfWriteFailureReason_NamesTheAttribute
+        String sFile sReason
+        Get MakeReadOnlyScratch "_RoTest2.tmp" to sFile
+        Move (rfWriteFailureReason(sFile)) to sReason
+        Send Assert (sReason contains "READ-ONLY")
+        Send DropScratch sFile
+    End_Procedure
+
+    {Published = True}
+    Procedure rfWriteFailureReason_NamesTheMissingFolder
+        String sFile sReason
+        Get ScratchFile "_NoSuchSubFolder_RoTest\x.tmp" to sFile
+        Move (rfWriteFailureReason(sFile)) to sReason
+        Send Assert (sReason contains "folder does not exist")
+    End_Procedure
+
+    // Nothing visibly wrong from the outside -> the lock / access clause, never "".
+    {Published = True}
+    Procedure rfWriteFailureReason_WritableFileGetsTheLockClause
+        String sFile sReason
+        String[] asLine
+        Boolean bOk
+        Get ScratchFile "_RoTest3.tmp" to sFile
+        Move "x" to asLine[0]
+        Get rfWriteEncodedFileFromStringArray (&asLine) sFile C_NewLine False to bOk
+        Move (rfWriteFailureReason(sFile)) to sReason
+        Send Assert (sReason contains "locked")
+        Send DropScratch sFile
+    End_Procedure
+
+    {Published = True}
+    Procedure rfPackageManagedPathNote_DfPkgShape
+        String sNote
+        Move (rfPackageManagedPathNote("E:\WinServ\DfPkg\DataFlexCode_VDFQuery20-5b1a6941\AppSrc\vWin32fh.pkg")) to sNote
+        Send Assert (sNote contains "DfPkg")
+        // Case-insensitive: the path is whatever the .prn / the folder tick delivered.
+        Move (rfPackageManagedPathNote("e:\winserv\DFPKG\x\y.pkg")) to sNote
+        Send Assert (sNote contains "DfPkg")
+    End_Procedure
+
+    {Published = True}
+    Procedure rfPackageManagedPathNote_CacheShape
+        String sNote
+        Move (rfPackageManagedPathNote("C:\ProgramData\DataFlex\Packages\Cache\DataFlex-dev_Web UI-1.0.44\AppSrc\cWebApp.pkg")) to sNote
+        Send Assert (sNote contains "package cache")
+    End_Procedure
+
+    // An ordinary workspace path - and a folder merely NAMED like a package - gets no note.
+    {Published = True}
+    Procedure rfPackageManagedPathNote_OrdinaryPathIsBlank
+        Send AssertSAreEqual "" (rfPackageManagedPathNote("E:\WinServ\AppSrc\WinServ.src"))
+        Send AssertSAreEqual "" (rfPackageManagedPathNote("C:\Projects\MyDfPkgTools\AppSrc\a.pkg"))
+        Send AssertSAreEqual "" (rfPackageManagedPathNote(""))
+    End_Procedure
+
+    // THE PIN: the encoded writer refuses a read-only target - False back, bytes untouched.
+    {Published = True}
+    Procedure rfWriteEncodedFileFromStringArray_ReadOnlyTargetRefusedAndIntact
+        String sFile
+        String[] asNew asRead
+        Boolean bOk
+        Get MakeReadOnlyScratch "_RoTest4.tmp" to sFile
+        Move "overwritten" to asNew[0]
+        Move "second line" to asNew[1]
+        Get rfWriteEncodedFileFromStringArray (&asNew) sFile C_NewLine False to bOk
+        Send Assert (bOk = False)
+        Move (rfReadEncodedFileAsStringArray(sFile)) to asRead
+        Send AssertIAreEqual 1 (SizeOfArray(asRead))
+        Send AssertSAreEqual "original" asRead[0]
+        Send DropScratch sFile
+    End_Procedure
+
+    // rfFileAsDataUri - the package icon, inlined (2026-08-19). An <img src="file:///..."> is refused
+    // by the WebView that renders the Libraries dialog, so the bytes go into the page instead. The
+    // first cut used CString() on the Pointer Base64Encode returns and died with err 4381 "Illegal
+    // Datatype Conversion" the moment the dialog opened; PointerToString is the conversion DataFlex's
+    // own Base64EncodeToStr uses. Deterministic fixture: base64("Hi") is "SGk=", so the whole URI is
+    // predictable and a broken encoder cannot pass by accident.
+    {Published = True}
+    Procedure DataUri_EncodesFileBytes
+        String sFile sUri
+        String[] asOne
+        Boolean bOk
+        Get ScratchFile "_IconTest.png" to sFile
+        Move "Hi" to asOne[0]
+        Get rfWriteEncodedFileFromStringArray (&asOne) sFile C_NewLine False to bOk
+        Send Assert bOk
+        Move (rfFileAsDataUri(sFile)) to sUri
+        Send AssertSAreEqual "data:image/png;base64,SGk=" sUri
+        Send DropScratch sFile
+    End_Procedure
+
+    // The MIME type follows the extension, so the browser is told what it is being handed.
+    {Published = True}
+    Procedure DataUri_MimeFollowsTheExtension
+        String sFile sUri
+        String[] asOne
+        Boolean bOk
+        Get ScratchFile "_IconTest.svg" to sFile
+        Move "Hi" to asOne[0]
+        Get rfWriteEncodedFileFromStringArray (&asOne) sFile C_NewLine False to bOk
+        Move (rfFileAsDataUri(sFile)) to sUri
+        Send Assert (sUri contains "data:image/svg+xml;base64,")
+        Send DropScratch sFile
+    End_Procedure
+
+    // A missing file answers "" - the caller then keeps its own fallback (the letter tile).
+    {Published = True}
+    Procedure DataUri_MissingFileIsEmpty
+        String sFile
+        Get ScratchFile "_IconTest_DoesNotExist.png" to sFile
+        Send AssertSAreEqual "" (rfFileAsDataUri(sFile))
+        Send AssertSAreEqual "" (rfFileAsDataUri(""))
+    End_Procedure
+
+    // rfReadEncodedFileHead - the bounded reader behind the findings render's cause attribution.
+    // The contract that matters is that a line read from the HEAD is byte-identical to the same line
+    // read by the full reader; if the two ever disagree the cause attribution silently changes.
+    {Published = True}
+    Procedure Head_MatchesFullReaderLineForLine
+        String sFile
+        String[] asWrite asFull asHead
+        Integer i iMax
+        Boolean bOk
+
+        Get ScratchFile "_HeadRead.pkg" to sFile
+        For i from 0 to 199
+            Move ("Line " + String(i) + " - some indented DataFlex text here") to asWrite[i]
+        Loop
+        Get rfWriteEncodedFileFromStringArray (&asWrite) sFile C_NewLine False to bOk
+        Send Assert bOk
+        Move (rfReadEncodedFileAsStringArray(sFile)) to asFull
+        Move (rfReadEncodedFileHead(sFile, 24576)) to asHead
+        // 200 short lines fit well inside 24 KB, so the head IS the whole file here.
+        Send AssertIAreEqual (SizeOfArray(asFull)) (SizeOfArray(asHead))
+        Move (SizeOfArray(asFull) - 1) to iMax
+        For i from 0 to iMax
+            Send AssertSAreEqual asFull[i] asHead[i]
+        Loop
+        Send DropScratch sFile
+    End_Procedure
+
+    // A cap SHORTER than the file: whole lines only, every one matching the full read, and the
+    // array simply ends early - which is what the caller's fallback keys off.
+    {Published = True}
+    Procedure Head_StopsOnAWholeLineWhenCapped
+        String sFile
+        String[] asWrite asFull asHead
+        Integer i iMax
+        Boolean bOk
+
+        Get ScratchFile "_HeadCap.pkg" to sFile
+        For i from 0 to 499
+            Move ("Line " + String(i) + " - padding to make the file comfortably exceed the cap") to asWrite[i]
+        Loop
+        Get rfWriteEncodedFileFromStringArray (&asWrite) sFile C_NewLine False to bOk
+        Move (rfReadEncodedFileAsStringArray(sFile)) to asFull
+        Move (rfReadEncodedFileHead(sFile, 2048)) to asHead
+        Send Assert ((SizeOfArray(asHead)) > 0)
+        Send Assert ((SizeOfArray(asHead)) < (SizeOfArray(asFull)))
+        Move (SizeOfArray(asHead) - 1) to iMax
+        For i from 0 to iMax
+            Send AssertSAreEqual asFull[i] asHead[i]
+        Loop
+        Send DropScratch sFile
+    End_Procedure
+
+    // A missing file answers an empty array, never a fault.
+    {Published = True}
+    Procedure Head_MissingFileIsEmpty
+        String sFile
+        String[] asHead
+        Get ScratchFile "_HeadNope.pkg" to sFile
+        Move (rfReadEncodedFileHead(sFile, 4096)) to asHead
+        Send AssertIAreEqual 0 (SizeOfArray(asHead))
+    End_Procedure
+
+    // Same refusal for the UTF-8 (BOM) flavour of the writer.
+    {Published = True}
+    Procedure rfWriteEncodedFileFromStringArray_ReadOnlyTargetRefusedUtf8
+        String sFile
+        String[] asNew
+        Boolean bOk
+        Get MakeReadOnlyScratch "_RoTest5.tmp" to sFile
+        Move "overwritten" to asNew[0]
+        Get rfWriteEncodedFileFromStringArray (&asNew) sFile C_NewLine True to bOk
+        Send Assert (bOk = False)
+        Send Assert (rfFileHasBOM(sFile) = False)     // no BOM = the UTF-8 write never landed
+        Send DropScratch sFile
+    End_Procedure
+
+    // THE INSTALL PREFIX TEST (2026-09-20) behind IsCompilerNamedFileWritable - the one rule that
+    // decides whether a compiler-named file is the workspace's to write. Case-blind, either
+    // separator, the folder with or without its trailing separator, and never a partial component.
+    {Published = True}
+    Procedure rfIsPathUnderFolder_InsideAndOutside
+        Send Assert (rfIsPathUnderFolder("C:\DF26\Pkg\Winkern.pkg", "C:\DF26\Pkg") = True)
+        Send Assert (rfIsPathUnderFolder("C:\DF26\Pkg\Winkern.pkg", "C:\DF26\Pkg\") = True)
+        Send Assert (rfIsPathUnderFolder("c:\df26\pkg\sub\x.pkg", "C:\DF26\PKG") = True)
+        Send Assert (rfIsPathUnderFolder("C:/DF26/Pkg/Winkern.pkg", "C:\DF26\Pkg") = True)
+        Send Assert (rfIsPathUnderFolder("E:\App\AppSrc\Main.src", "C:\DF26\Pkg") = False)
+        // a folder NAME that merely starts the same is not the folder
+        Send Assert (rfIsPathUnderFolder("C:\DF26\Pkg2\x.pkg", "C:\DF26\Pkg") = False)
+        Send Assert (rfIsPathUnderFolder("C:\DF26\Pkg", "C:\DF26\Pkg") = False)
+        Send Assert (rfIsPathUnderFolder("", "C:\DF26\Pkg") = False)
+        Send Assert (rfIsPathUnderFolder("C:\DF26\Pkg\x.pkg", "") = False)
+    End_Procedure
+
+End_Object

@@ -1,11 +1,18 @@
 {
-    "description": "DFSourceReader - reads DataFlex source as the compiler does: strings, comments, macro code, #HEADER and report images, line by line.",
+    "dependencies": [
+        {
+            "source": "https://github.com/NilsSve/Library-vwin32fh.git",
+            "sws": "StudioLibrary/vWin32fh-Library-DF26.0.sws",
+            "version": "1.0.1"
+        }
+    ],
+    "description": "DFSourceReader - reads DataFlex source as the compiler does: strings, comments, macro code, #HEADER and report images, line by line; and the files it lives in: encoding-aware reading and writing, and the .sws workspace file.",
     "df": 26.0,
     "package": {
         "df-min": 26.0,
         "icon": "RDC-Mark.svg",
         "license": "MIT",
-        "version": "0.1.0"
+        "version": "0.2.0"
     },
     "workspaceName": "DFSourceReader"
 }

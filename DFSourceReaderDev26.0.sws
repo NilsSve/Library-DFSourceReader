@@ -9,3 +9,4 @@ Is$Win64=True
 Project0=UnitTests.src
 [Libraries]
 Lib1=..\DFUnit\RDC-DFUnit-Library.sws
+Lib2=..\vwin32fh\StudioLibrary\vWin32fh-Library-DF26.0.sws
