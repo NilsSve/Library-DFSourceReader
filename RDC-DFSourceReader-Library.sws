@@ -1,0 +1,11 @@
+{
+    "description": "DFSourceReader - reads DataFlex source as the compiler does: strings, comments, macro code, #HEADER and report images, line by line.",
+    "df": 26.0,
+    "package": {
+        "df-min": 26.0,
+        "icon": "RDC-Mark.svg",
+        "license": "MIT",
+        "version": "0.1.0"
+    },
+    "workspaceName": "DFSourceReader"
+}

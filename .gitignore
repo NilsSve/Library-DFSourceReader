@@ -1,0 +1,23 @@
+# Files to be ignored by git in a DataFlex workspace
+
+# Compiler output
+**/*.prn
+**/*.dep
+**/*.dbg
+**/*.err
+**/*.fld
+**/*.pbg
+**/*.pdp
+**/*.pkd
+**/*.prp
+**/*.exe
+
+# Test runs
+**/*.coverage.txt
+results.xml
+
+# Studio
+**/IdeSrc/
+**/config/classlist.xml
+*.sws.lock
+**/DfPkg/

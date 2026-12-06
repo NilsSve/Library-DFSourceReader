@@ -1,0 +1,209 @@
+// srScanSourceFile and srMacroCodeFlags: what each line of a file is, read in order. The exclamation mark is
+// built with Character(33) in every fixture string: the compiler reads a literal one followed by a digit or a
+// '$' as macro syntax, even inside a string.
+Object oFileWalk_Tests is a cTestFixture
+    Set psTestFixtureName to "File walk"
+
+    {Published = True}
+    Procedure Test_EmptyFile
+        String[] asCode
+        tLineInfo[] aInfo
+        Boolean[] abFlags
+        Move (srScanSourceFile(&asCode)) to aInfo
+        Send AssertIAreEqual 0 (SizeOfArray(aInfo))
+        Move (srMacroCodeFlags(&asCode)) to abFlags
+        Send AssertIAreEqual 0 (SizeOfArray(abFlags))
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_MacroCodeFlags
+        // #COMMAND..#ENDCOMMAND bodies, #DATA..#ENDDATA blocks and directive lines are macro code; preprocessor
+        // lines, comments and code are not
+        String[] asSource
+        Boolean[] abFlags
+        String sBang
+        Move (Character(33)) to sBang
+        Move "#IFDEF SOMETHING"                                   to asSource[0]
+        Move "  if a eq b move 1 to c"                            to asSource[1]
+        Move "#Command MY_CMD"                                    to asSource[2]
+        Move ("  " + sBang + "1 [ bFlag] move 2 to c")            to asSource[3]
+        Move "  if x eq y move 3 to c"                            to asSource[4]
+        Move "#EndCommand // done"                                to asSource[5]
+        Move ("    " + sBang + "A [not bFlag] $1C4 iImg")         to asSource[6]
+        Move ("  // " + sBang + "A a comment about a directive")  to asSource[7]
+        Move "#DATA"                                              to asSource[8]
+        Move "  1 2 3"                                            to asSource[9]
+        Move "#ENDDATA"                                           to asSource[10]
+        Move "  move 4 to c"                                      to asSource[11]
+        Move (Character(9) + sBang + "e move 5 to c")             to asSource[12]
+        Move (srMacroCodeFlags(&asSource)) to abFlags
+        Send AssertIAreEqual 13 (SizeOfArray(abFlags))
+        Send Assert (abFlags[0] = False)  "#IFDEF"
+        Send Assert (abFlags[1] = False)  "code"
+        Send Assert (abFlags[2] = True)   "#COMMAND"
+        Send Assert (abFlags[3] = True)   "the command's body"
+        Send Assert (abFlags[4] = True)   "the command's body"
+        Send Assert (abFlags[5] = True)   "#ENDCOMMAND"
+        Send Assert (abFlags[6] = True)   "a directive"
+        Send Assert (abFlags[7] = False)  "a comment about a directive"
+        Send Assert (abFlags[8] = True)   "#DATA"
+        Send Assert (abFlags[9] = True)   "the data"
+        Send Assert (abFlags[10] = True)  "#ENDDATA"
+        Send Assert (abFlags[11] = False) "code"
+        Send Assert (abFlags[12] = True)  "a directive after a tab"
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_StringTextOpensNoMacroBlock
+        // A #COMMAND or #DATA line in a multi-line string's text is text - it defines nothing and swallows nothing
+        // - so the code after the string is code. A directive line there is still flagged: the compiler reads the
+        // exclamation mark even inside a string.
+        String[] asSource
+        tLineInfo[] aInfo
+        String sBang
+        Integer i
+        Move (Character(33)) to sBang
+        Move 'Procedure P'                              to asSource[0]
+        Move '    Move """'                             to asSource[1]
+        Move '        #COMMAND PROBE_CMD'               to asSource[2]
+        Move ('        ' + sBang + 'A [] $1')           to asSource[3]
+        Move '        """ to sText'                     to asSource[4]
+        Move '    Move @"Start'                         to asSource[5]
+        Move '        #DATA'                            to asSource[6]
+        Move '        End" to sText'                    to asSource[7]
+        Move "    Move @'Start"                         to asSource[8]
+        Move '        #COMMAND PROBE_TWO'               to asSource[9]
+        Move "        End' + @SQL'SELECT"               to asSource[10]
+        Move '        #COMMAND PROBE_THREE'             to asSource[11]
+        Move "        x' to sText"                      to asSource[12]
+        Move '    Move 1 to iX'                         to asSource[13]
+        Move 'End_Procedure'                            to asSource[14]
+        Move '#COMMAND REAL_CMD'                        to asSource[15]
+        Move ('    ' + sBang + 'A [] $2')               to asSource[16]
+        Move '#ENDCOMMAND'                              to asSource[17]
+        Move (srScanSourceFile(&asSource)) to aInfo
+        Send AssertIAreEqual 18 (SizeOfArray(aInfo))
+        For i from 0 to 17
+            Send Assert ((aInfo[i].eMacro <> MC_None) = (i = 3 or i >= 15)) ("macro, line" * String(i))
+            Send Assert ((aInfo[i].eKind = LK_StringText or aInfo[i].eKind = LK_StringCloser) = ((i >= 2 and i <= 4) or (i >= 6 and i <= 7) or (i >= 9 and i <= 12))) ("string text, line" * String(i))
+        Loop
+        Send Assert (aInfo[3].eMacro = MC_Directive and aInfo[15].eMacro = MC_CommandBlock and aInfo[17].eMacro = MC_CommandBlock) "the kind of macro code"
+        Send Assert (aInfo[1].eKind = LK_StringOpener and aInfo[1].sOpenOut = '"""' and aInfo[2].sOpenIn = '"""') "the opener and the string it leaves open"
+        Send Assert (aInfo[7].eKind = LK_StringCloser and aInfo[7].iCloseAt = 12 and aInfo[7].sOpenOut = "") "where the @-string ends"
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_CommentedOpenerHidesNoMacro
+        // Text in a block comment or a report image opens no string, so the macro code after it is still flagged;
+        // a string in a macro body is followed, and an #ENDCOMMAND in its text ends no block
+        String[] asSource
+        tLineInfo[] aInfo
+        Integer i
+        Move '/* Write the HTML as a string, like """'  to asSource[0]
+        Move '   or an @"open one'                      to asSource[1]
+        Move '*/'                                       to asSource[2]
+        Move '#COMMAND REAL_ONE'                        to asSource[3]
+        Move '#ENDCOMMAND'                              to asSource[4]
+        Move '    /Body'                                to asSource[5]
+        Move '    Total """'                            to asSource[6]
+        Move '/*'                                       to asSource[7]
+        Move '#COMMAND REAL_TWO'                        to asSource[8]
+        Move '    Move """'                             to asSource[9]
+        Move '#ENDCOMMAND'                              to asSource[10]
+        Move '    """'                                  to asSource[11]
+        Move '#ENDCOMMAND'                              to asSource[12]
+        Move '#DATA'                                    to asSource[13]
+        Move '#ENDDATA'                                 to asSource[14]
+        Move '    Move 1 to iX'                         to asSource[15]
+        Move (srScanSourceFile(&asSource)) to aInfo
+        For i from 0 to 15
+            Send Assert ((aInfo[i].eMacro <> MC_None) = ((i >= 3 and i <= 4) or (i >= 8 and i <= 14))) ("macro, line" * String(i))
+            Send Assert ((aInfo[i].eKind = LK_StringText or aInfo[i].eKind = LK_StringCloser) = (i = 10 or i = 11)) ("string text, line" * String(i))
+        Loop
+        Send Assert (aInfo[0].eKind = LK_BlockComment and aInfo[1].eKind = LK_BlockComment and aInfo[6].eKind = LK_Image) "the comment and the image"
+        Send Assert (aInfo[7].eKind = LK_Image and aInfo[8].eKind = LK_Code) "the image ends at its /*"
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_BlockCommentOpensNoMacroBlock
+        // A #COMMAND, #DATA or #ENDCOMMAND line in a block comment opens or ends no macro block; a directive line
+        // there still counts
+        String[] asSource
+        tLineInfo[] aInfo
+        String sBang
+        Integer i
+        Move (Character(33)) to sBang
+        Move '/* How the guard reads macro code: a'      to asSource[0]
+        Move '   #COMMAND there swallows nothing, and a'  to asSource[1]
+        Move '   #DATA block too.'                        to asSource[2]
+        Move ('   ' + sBang + 'A [] $1')                  to asSource[3]
+        Move '*/'                                         to asSource[4]
+        Move 'Procedure P'                                to asSource[5]
+        Move '    Move 1 to iX'                           to asSource[6]
+        Move 'End_Procedure'                              to asSource[7]
+        Move '#COMMAND REAL_CMD'                          to asSource[8]
+        Move '/*'                                         to asSource[9]
+        Move '#ENDCOMMAND in a comment ends nothing'      to asSource[10]
+        Move '*/'                                         to asSource[11]
+        Move '#ENDCOMMAND'                                to asSource[12]
+        Move '    Move 2 to iX'                           to asSource[13]
+        Move (srScanSourceFile(&asSource)) to aInfo
+        Send AssertIAreEqual 14 (SizeOfArray(aInfo))
+        For i from 0 to 13
+            Send Assert ((aInfo[i].eMacro <> MC_None) = (i = 3 or (i >= 8 and i <= 12))) ("macro, line" * String(i))
+        Loop
+        Send Assert (aInfo[3].eMacro = MC_Directive) "the directive in the comment"
+        Send Assert (aInfo[1].eKind = LK_BlockComment and aInfo[6].eKind = LK_Code and aInfo[13].eKind = LK_Code) "comment and code"
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_BlockCommentEndsAtItsFirstCloser
+        // An apostrophe in a comment's text hides no closer: the code after the comment is code
+        String[] asWalk
+        tLineInfo[] aInfo
+        Move "/* HEADER - the note(s) above,"          to asWalk[0]
+        Move "   the framework's DOM nesting. */"      to asWalk[1]
+        Move "Move DFTrue to bA"                        to asWalk[2]
+        Move "/* every row's element */"                to asWalk[3]
+        Move "Move DFTrue to bB"                        to asWalk[4]
+        Move (srScanSourceFile(&asWalk)) to aInfo
+        Send Assert (aInfo[1].eKind = LK_BlockComment and aInfo[2].eKind = LK_Code) "the comment ends at its closer"
+        Send Assert (aInfo[0].bBlockOpenIn = False and aInfo[1].bBlockOpenIn = True and aInfo[2].bBlockOpenIn = False) "open at the start"
+        Send Assert (aInfo[3].eKind = LK_BlockComment and aInfo[4].eKind = LK_Code) "a one-line comment"
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_AtStringWholeFile
+        // An @-string's opening line, its text, its closing line and the code after it
+        String[] asCode
+        tLineInfo[] aInfo
+        Move 'Object oY is a DFPanel'                     to asCode[0]
+        Move '    Set psHtml to @"Object oA is a DFPanel' to asCode[1]
+        Move '        Object oX is a DFPanel'             to asCode[2]
+        Move '        Procedure Paint for BaseClass'      to asCode[3]
+        Move '        End" to sText'                      to asCode[4]
+        Move '    Object oZ is a DFPanel'                 to asCode[5]
+        Move '    End_Object'                             to asCode[6]
+        Move 'End_Object'                                 to asCode[7]
+        Move (srScanSourceFile(&asCode)) to aInfo
+        Send Assert (aInfo[0].eKind = LK_Code and aInfo[1].eKind = LK_StringOpener and aInfo[2].eKind = LK_StringText) "the opening line and the text"
+        Send Assert (aInfo[3].eKind = LK_StringText and aInfo[4].eKind = LK_StringCloser and aInfo[5].eKind = LK_Code) "the closing line and the code after it"
+        Send Assert (aInfo[1].iOpenAt = 20 and aInfo[1].sOpenOut = '"') "where it opened"
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_HeaderRegion
+        // A #HEADER ... #ENDHEADER region, both ends included; the code after it is code
+        String[] asCode
+        tLineInfo[] aInfo
+        Move 'Use Windows.pkg'      to asCode[0]
+        Move '#HEADER'              to asCode[1]
+        Move 'Use cHtmlHelp.pkg'    to asCode[2]
+        Move '  #ENDHEADER'         to asCode[3]
+        Move 'Move 1 to iX'         to asCode[4]
+        Move (srScanSourceFile(&asCode)) to aInfo
+        Send Assert (aInfo[0].eKind = LK_Code and aInfo[1].eKind = LK_Header and aInfo[2].eKind = LK_Header) "before and in the region"
+        Send Assert (aInfo[3].eKind = LK_Header and aInfo[4].eKind = LK_Code) "its end and after it"
+    End_Procedure
+
+End_Object

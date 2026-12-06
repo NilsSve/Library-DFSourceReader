@@ -1,0 +1,145 @@
+// srScanSourceLine and srCodeOnlyLine: one line, read on its own or with a string or a block comment open at
+// its start. The rules were measured on DataFlex 26 with compile probes (see DFSourceReader.pkg).
+Object oLineScanner_Tests is a cTestFixture
+    Set psTestFixtureName to "Line scanner"
+
+    {Published = True}
+    Procedure Test_AtStringOpeners
+        // An @"... / @SQL"... / @'... / @SQL'... string runs on when its line leaves it open
+        tLineScan Scan
+        Move (srScanSourceLine('    Move @"Hello', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = '"' and Scan.iOpenAt = 11) "an @-string left open, and where it opened"
+        Move (srScanSourceLine('    Set psHtml to @"', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = '"') "after any statement, and with nothing after the quote"
+        Move (srScanSourceLine("    Move @'Hello", "", False)) to Scan
+        Send Assert (Scan.sOpenOut = "'") "an @' string"
+        Move (srScanSourceLine("    Get SQLExecDirect of hoSQL @sql'SELECT", "", False)) to Scan
+        Send Assert (Scan.sOpenOut = "'") "an @SQL' string, in any case"
+        Move (srScanSourceLine('    Get SQLExecDirect of hoSQL @SQL"SELECT', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = '"') "an @SQL double-quoted string"
+        Move (srScanSourceLine('    Get SQLExecDirect of hoSQL @SQL"""', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = '"""') "an @SQL triple-quoted string is a triple-quoted one"
+        Move (srScanSourceLine('    Move @"http://example.com', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = '"' and Scan.iCommentAt = 0) "a // in the text is no comment"
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_LinesThatOpenNothing
+        tLineScan Scan
+        Move (srScanSourceLine('    Move @"a" to sText', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = "") "a one-line @-string opens nothing"
+        Move (srScanSourceLine('    Move "@SQL" to sText', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = "") "@SQL inside a string opens nothing"
+        Move (srScanSourceLine('    // Move @"Hello', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = "" and Scan.iCommentAt = 5) "a comment line opens nothing"
+        Move (srScanSourceLine('    Move sA to sB // see @"x', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = "" and Scan.iCommentAt = 19) "an end comment opens nothing"
+        Move (srScanSourceLine('#REPLACE C_X @"a', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = "") "a directive line opens nothing"
+        Move (srScanSourceLine('    Showln "Hello', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = "") "a plain string never runs on"
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_ClosingLines
+        // An @-string ends at its FIRST closing quote, in the middle of a line too; the code after it may open the
+        // next string
+        tLineScan Scan
+        Move (srScanSourceLine('        World" to sText', '"', True)) to Scan
+        Send Assert (Scan.iCloseAt = 14 and Scan.sOpenOut = "") "the first quote ends it"
+        Send AssertSAreEqual ((Repeat(" ", 14)) + " to sText") Scan.sCode
+        Move (srScanSourceLine('        World" + "x") to sText', '"', False)) to Scan
+        Send Assert (Scan.iCloseAt = 14 and Scan.sOpenOut = "") "the code after the quote holds a string of its own"
+        Move (srScanSourceLine('        http://example.com" to sUrl // done', '"', False)) to Scan
+        Send Assert (Scan.sOpenOut = "" and Scan.iCommentAt = 37) "a // before the quote is text, the one after it a comment"
+        Move (srScanSourceLine('        no quote here', '"', False)) to Scan
+        Send Assert (Scan.iCloseAt = 0 and Scan.sOpenOut = '"') "a line without the quote is text"
+        Move (srScanSourceLine('        say "hi"', "'", False)) to Scan
+        Send Assert (Scan.iCloseAt = 0 and Scan.sOpenOut = "'") "a double quote is text in an @' string"
+        Move (srScanSourceLine('        b" + @"c', '"', False)) to Scan
+        Send Assert (Scan.iCloseAt = 10 and Scan.sOpenOut = '"' and Scan.iOpenAt = 15) "the code after the quote opens the next string"
+        Move (srScanSourceLine('        b" + """', '"', False)) to Scan
+        Send Assert (Scan.sOpenOut = '"""') "...or a triple-quoted one"
+        Move (srScanSourceLine('        Move @"x', '"""', False)) to Scan
+        Send Assert (Scan.iCloseAt = 0 and Scan.sOpenOut = '"""') "a triple-quoted string's text opens nothing"
+        Move (srScanSourceLine('        """ + @"x', '"""', False)) to Scan
+        Send Assert (Scan.iCloseAt = 9 and Scan.sOpenOut = "") "a triple-quoted closer opens nothing more"
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_TripleQuoteOpenerEndsItsLine
+        // A """ opener ends its line; '""""' and '"TO"""' end in a string's own closing quote and an empty string
+        tLineScan Scan
+        Move (srScanSourceLine('    Set psHtml to """', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = '"""' and Scan.iOpenAt = 19) "an opener"
+        Move (srScanSourceLine('    Move """" to sA', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = "") "quotes in the middle of a line open nothing"
+        Move (srScanSourceLine('    Move "TO"""', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = "") "a string and an empty string"
+        Move (srScanSourceLine('    """', '"""', False)) to Scan
+        Send Assert (Scan.iCloseAt = 5 and Scan.sOpenOut = "") "a closer opens nothing"
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_CommentMarkersOutsideStrings
+        // An end comment and the block-comment markers stand outside every string; the code masks the strings
+        tLineScan Scan
+        Move (srScanSourceLine('    Move "a//b /* c" to s /* note */ // end', "", True)) to Scan
+        Send Assert (Scan.iCommentAt = 38 and Scan.iBlockStartAt = 27 and Scan.iBlockEndAt = 35) "the markers outside the string"
+        Send AssertSAreEqual ('    Move "         " to s' + Repeat(" ", 12)) Scan.sCode
+        Move (srScanSourceLine('    x = 1 // a comment /* not a block', "", False)) to Scan
+        Send Assert (Scan.iCommentAt = 11 and Scan.iBlockStartAt = 0) "a /* after the end comment is no block comment"
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_BlockCommentEndsAtItsFirstCloser
+        // A block comment ends at its first "*/", quotes or not (measured on DataFlex 26)
+        tLineScan Scan
+        Move (srScanSourceLine("    /* every row's element */", "", False)) to Scan
+        Send Assert (Scan.iBlockStartAt = 5 and Scan.iBlockEndAt = 28 and Scan.bBlockOpenOut = False) "an apostrophe in a one-line comment"
+        Move (srScanSourceLine("       the framework's DOM nesting. */", "/*", False)) to Scan
+        Send Assert (Scan.iBlockEndAt = 37 and Scan.bBlockOpenOut = False) "an apostrophe before the closer of an open comment"
+        Move (srScanSourceLine("       still the comment's text", "/*", False)) to Scan
+        Send Assert (Scan.iBlockEndAt = 0 and Scan.bBlockOpenOut = True) "an open comment's line without a closer"
+        Move (srScanSourceLine('    say "hi */ Move "a" to sB // c', "/*", False)) to Scan
+        Send Assert (Scan.iBlockEndAt = 13 and Scan.iCommentAt = 31 and Scan.bBlockOpenOut = False) "the code after the closer is code"
+        Move (srScanSourceLine('    Move 1 to iX /* a // b */ // c', "", True)) to Scan
+        Send Assert (Scan.iBlockStartAt = 18 and Scan.iBlockEndAt = 28 and Scan.iCommentAt = 31) "a // in a comment's text is text"
+        Send AssertSAreEqual ('    Move 1 to iX' + Repeat(" ", 14)) Scan.sCode
+        Move (srScanSourceLine("    /* a */ Move 1 to iX /* it's", "", True)) to Scan
+        Send Assert (Scan.iBlockEndAt = 10 and Scan.bBlockOpenOut = True) "a second comment left open"
+        Send AssertSAreEqual (Repeat(" ", 12) + "Move 1 to iX ") Scan.sCode
+        Move (srScanSourceLine('    say "hi */ Move "a" to sB // c', "/*", True)) to Scan
+        Send AssertSAreEqual (Repeat(" ", 15) + 'Move " " to sB ') Scan.sCode
+        Move (srScanSourceLine("       still the comment's text", "/*", True)) to Scan
+        Send AssertSAreEqual (Repeat(" ", 31)) Scan.sCode
+        Move (srScanSourceLine('    /* Set psHtml to """', "", False)) to Scan
+        Send Assert (Scan.sOpenOut = "" and Scan.bBlockOpenOut = True) "a comment's text opens no string"
+        Move (srScanSourceLine('    Move "*/" to sA /* b', "", False)) to Scan
+        Send Assert (Scan.iBlockStartAt = 21 and Scan.iBlockEndAt = 0 and Scan.bBlockOpenOut = True) "a closer in a string ends nothing"
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_CodeOnlyLine
+        Send AssertSAreEqual '    Move "     " to sA ' (srCodeOnlyLine('    Move "hello" to sA // note'))
+        Send AssertSAreEqual "    Move '      ' to sA" (srCodeOnlyLine("    Move 'a // b' to sA"))
+        Send AssertSAreEqual "" (Trim(srCodeOnlyLine("    // only a comment")))
+        Send AssertSAreEqual "    Move 1 to iX" (srCodeOnlyLine("    Move 1 to iX"))
+        Send AssertSAreEqual (Repeat(" ", 15) + "Move 1 to iX") (srCodeOnlyLine("    /* note */ Move 1 to iX"))
+    End_Procedure
+
+    {Published = True}
+    Procedure Test_ImageAndHeaderLines
+        Send Assert (srIsImageStart("/Body"))                   "an image name"
+        Send Assert (srIsImageStart("    /Body Resident"))      "an indented image name"
+        Send AssertFalse (srIsImageStart("// a comment"))       "a comment is no image"
+        Send AssertFalse (srIsImageStart("/* a comment"))       "a block comment is no image"
+        Send AssertFalse (srIsImageStart("/"))                  "a lone slash"
+        Send Assert (srIsImageEnd("    /*"))                    "the image's end"
+        Send AssertFalse (srIsImageEnd("    Move 1 to iX"))     "code is no image end"
+        Send Assert (srIsHeaderStart("  #Header"))              "a #HEADER line"
+        Send AssertFalse (srIsHeaderStart("#ENDHEADER"))        "#ENDHEADER does not start one"
+        Send Assert (srIsHeaderEnd("  #EndHeader // done"))     "an #ENDHEADER line"
+    End_Procedure
+
+End_Object

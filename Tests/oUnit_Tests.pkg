@@ -1,0 +1,14 @@
+// oUnit_Tests.pkg - the root fixture for the unit tests of the DFSourceReader library.
+//
+// This is the only file to edit when a test file is added: one Use line per subject, named o<Subject>-Tests.pkg.
+
+Use DFUnit\Fixturing\Fixture.pkg
+
+Object oWorkspace_Tests is a cTestFixture
+    Set psTestFixtureName to "DFSourceReader"
+
+    // *** Test files below - one Use line per subject: ***
+    Use oLineScanner-Tests.pkg
+    Use oFileWalk-Tests.pkg
+
+End_Object

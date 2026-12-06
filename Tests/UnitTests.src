@@ -1,0 +1,29 @@
+// UnitTests.src - the unit-test program of the DFSourceReader library.
+//
+// Built in the DFSourceReaderDev<version>.sws workspaces, which take DFUnit from the sibling folder
+// ..\DFUnit (setup.bat clones it). The library itself does not know DFUnit: the tests live in this
+// Tests folder, which only the Dev workspaces put on their source path. New tests are added in
+// oUnit_Tests.pkg - nothing here changes.
+//
+// Running it:
+//     UnitTests64.exe                    the test-runner window
+//     UnitTests64.exe -c                 unattended: results on the console, then exit 0 (all passed)
+//                                        or -1 (a test failed)
+//     UnitTests64.exe -c -o result.xml   the same, plus JUnit XML for a build server
+
+Use DFUnit.pkg
+Use DFSourceReader.pkg
+
+Object oApplication is a cApplication
+    Set psCompany to "RDC Tools International"
+    Set psProduct to "DFSourceReader Unit Tests"
+End_Object
+
+Object oTestApplication is a cDFUnitTestApplication
+
+    // Every test fixture hangs off this one file.
+    Use oUnit_Tests.pkg
+
+End_Object
+
+Send AutoRun of ghoTestApplication
