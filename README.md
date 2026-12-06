@@ -4,7 +4,10 @@ Reads DataFlex source the way the compiler does. For every line of a source file
 
 A tool that reads DataFlex source needs this before it can do anything else. Code inside a string or a comment is not code; a `#COMMAND` line inside a block comment opens no macro block; an `@"...` string can run over several lines and end in the middle of one. The rules here were measured on DataFlex 26 with compile probes.
 
-It was taken out of [DFRefactor](https://github.com/NilsSve/DfRefactor), where the same walk reads every file it changes, guarded by DFRefactor's unit tests.
+DFSourceReader is a helper library for tools that read DataFlex source, used for example by:
+
+- [DFRefactor](https://github.com/NilsSve/DfRefactor), the refactoring tool it was taken out of, where the same walk reads every file it changes, guarded by DFRefactor's unit tests;
+- [DFUnitTestBuilder](https://github.com/NilsSve/DFUnitTestBuilder) (in preparation), which finds the methods that need a unit test and writes DFUnit test stubs for them.
 
 > Work in progress: version 0.1 holds the line walk. Encoding-aware file reading may follow.
 
