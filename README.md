@@ -26,6 +26,7 @@ Everything is a global function: there is no object to create.
 | `srCodeOnlyLine(sLine)` | One line's code: strings blanked, comments cut, every position kept |
 | `srMacroCodeFlags(&asLines)` | One Boolean per line: True = macro code |
 | `srIsImageStart`, `srIsImageEnd`, `srIsHeaderStart`, `srIsHeaderEnd` | The one-line tests the walk uses |
+| `srIsCOMProxyFile(&asLines)`, `srIsCOMProxyFirstLine(sLine)` | A file of COM proxy classes the Studio generated (Import COM Object Library): its first line is the comment "DataFlex COM proxy classes generated from ...". A tool that changes, ranks or tests a workspace's own code leaves it out |
 
 ```
 String[] asLines

@@ -142,4 +142,21 @@ Object oLineScanner_Tests is a cTestFixture
         Send Assert (srIsHeaderEnd("  #EndHeader // done"))     "an #ENDHEADER line"
     End_Procedure
 
+    {Published = True}
+    Procedure Test_COMProxyFile
+        String[] asCode
+
+        Send Assert (srIsCOMProxyFirstLine("// DataFlex COM proxy classes generated from C:\Windows\system32\wmp.dll")) "the Studio's first line"
+        Send Assert (srIsCOMProxyFirstLine("  //DATAFLEX COM PROXY CLASSES GENERATED FROM x.ocx"))  "indented, any case"
+        Send AssertFalse (srIsCOMProxyFirstLine("Move '// DataFlex COM proxy classes generated from' to sText")) "not in code"
+        Send AssertFalse (srIsCOMProxyFirstLine("// COM proxy classes generated from x.ocx"))      "the whole text"
+        Send AssertFalse (srIsCOMProxyFile(&asCode))                                                "no lines"
+
+        Move "Use FlexCom20.pkg" to asCode[0]
+        Move "// DataFlex COM proxy classes generated from x.ocx" to asCode[1]
+        Send AssertFalse (srIsCOMProxyFile(&asCode))                                                "only the first line counts"
+        Move asCode[1] to asCode[0]
+        Send Assert (srIsCOMProxyFile(&asCode))                                                     "the first line"
+    End_Procedure
+
 End_Object

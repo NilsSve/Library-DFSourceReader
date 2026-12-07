@@ -11,6 +11,7 @@
 //     srCodeOnlyLine    - one line's code: strings blanked, comments cut
 //     srMacroCodeFlags  - one Boolean a line: True = macro code
 //     srIsImageStart/End, srIsHeaderStart/End - the one-line tests the walk uses
+//     srIsCOMProxyFile  - a file of COM proxy classes the Studio generated: no code of the workspace's own
 //
 // The rules were measured on DataFlex 26 with compile probes; see srScanSourceLine and srScanSourceFile.
 // Taken out of DFRefactor (RDC Tools International), where the same walk reads every file it changes.
@@ -286,6 +287,27 @@ End_Function
 // A "#ENDHEADER" line, after any indentation.
 Function srIsHeaderEnd Global String sLine Returns Boolean
     Function_Return (Left(Uppercase(Trim(sLine)), 10) = "#ENDHEADER")
+End_Function
+
+// The first line of a file of COM proxy classes the Studio generated (Import COM Object Library):
+// "// DataFlex COM proxy classes generated from <the type library>". Trimmed, it is a comment - "//" first -
+// with that text in it, in any case. The text later in a file, or in code, does not count.
+Function srIsCOMProxyFirstLine Global String sFirstLine Returns Boolean
+    String sLine
+
+    Move (Trim(sFirstLine)) to sLine
+    If (Left(sLine, 2) <> "//") ;
+        Function_Return False
+    Function_Return (Lowercase(sLine) contains "dataflex com proxy classes generated from")
+End_Function
+
+// A file of COM proxy classes the Studio generated, its lines in asCode: its first line says so
+// (srIsCOMProxyFirstLine). Each method only passes a call on to the COM object, and one file can hold
+// thousands - a tool that changes, ranks or tests the workspace's own code leaves such a file out.
+Function srIsCOMProxyFile Global String[] ByRef asCode Returns Boolean
+    If (SizeOfArray(asCode) = 0) ;
+        Function_Return False
+    Function_Return (srIsCOMProxyFirstLine(asCode[0]))
 End_Function
 
 // THE FILE WALK. What each line of asCode is (tLineInfo), the lines read in order with one srScanSourceLine each:
