@@ -27,6 +27,7 @@ Everything is a global function: there is no object to create.
 | `srMacroCodeFlags(&asLines)` | One Boolean per line: True = macro code |
 | `srIsImageStart`, `srIsImageEnd`, `srIsHeaderStart`, `srIsHeaderEnd` | The one-line tests the walk uses |
 | `srIsCOMProxyFile(&asLines)`, `srIsCOMProxyFirstLine(sLine)` | A file of COM proxy classes the Studio generated (Import COM Object Library): its first line is the comment "DataFlex COM proxy classes generated from ...". A tool that changes, ranks or tests a workspace's own code leaves it out |
+| `srIsDUFUpdateFile(&asLines)`, `srIsDUFUpdateLine(sLine)` | A file of database update code the DUF Update Code Generator wrote: one of its first three lines is the comment "// Created by: 'DUF Update Code Generator' ...". It is run once by DUF, not tested, so a tool that changes, ranks or tests a workspace's own code leaves it out |
 
 ```
 String[] asLines

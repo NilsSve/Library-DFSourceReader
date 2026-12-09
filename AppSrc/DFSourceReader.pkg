@@ -12,6 +12,7 @@
 //     srMacroCodeFlags  - one Boolean a line: True = macro code
 //     srIsImageStart/End, srIsHeaderStart/End - the one-line tests the walk uses
 //     srIsCOMProxyFile  - a file of COM proxy classes the Studio generated: no code of the workspace's own
+//     srIsDUFUpdateFile - a database update the DUF Update Code Generator wrote: no code to change or test
 //
 // The rules were measured on DataFlex 26 with compile probes; see srScanSourceLine and srScanSourceFile.
 // Taken out of DFRefactor (RDC Tools International), where the same walk reads every file it changes.
@@ -308,6 +309,34 @@ Function srIsCOMProxyFile Global String[] ByRef asCode Returns Boolean
     If (SizeOfArray(asCode) = 0) ;
         Function_Return False
     Function_Return (srIsCOMProxyFirstLine(asCode[0]))
+End_Function
+
+// A line the DUF Update Code Generator (the Database Update Framework) writes at the top of each file it
+// generates: "// Created by: 'DUF Update Code Generator'. Created: <date time>". Trimmed, it is a comment - "//"
+// first - with that text in it, in any case. The text in code does not count.
+Function srIsDUFUpdateLine Global String sLine Returns Boolean
+    Move (Trim(sLine)) to sLine
+    If (Left(sLine, 2) <> "//") ;
+        Function_Return False
+    Function_Return (Lowercase(sLine) contains "created by: 'duf update code generator'")
+End_Function
+
+// A file of database update code the DUF Update Code Generator wrote, its lines in asCode: one of its first
+// three lines says so (srIsDUFUpdateLine) - the generator writes it as the second, after a "DUF" title line.
+// Such a file holds an object of class cDbUpdateVersion that creates or changes the tables of one database
+// version, with one long OnUpdate: it is run once by DUF, not tested, and a tool that changes, ranks or tests
+// the workspace's own code leaves it out.
+Function srIsDUFUpdateFile Global String[] ByRef asCode Returns Boolean
+    Integer iLine iLast
+
+    Move (SizeOfArray(asCode) - 1) to iLast
+    If (iLast > 2) ;
+        Move 2 to iLast
+    For iLine from 0 to iLast
+        If (srIsDUFUpdateLine(asCode[iLine])) ;
+            Function_Return True
+    Loop
+    Function_Return False
 End_Function
 
 // THE FILE WALK. What each line of asCode is (tLineInfo), the lines read in order with one srScanSourceLine each:

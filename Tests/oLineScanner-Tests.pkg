@@ -159,4 +159,26 @@ Object oLineScanner_Tests is a cTestFixture
         Send Assert (srIsCOMProxyFile(&asCode))                                                     "the first line"
     End_Procedure
 
+    {Published = True}
+    Procedure Test_DUFUpdateFile
+        String[] asCode
+
+        Send Assert (srIsDUFUpdateLine("// Created by: 'DUF Update Code Generator'. Created: 2023-12-22 15:21:17,821")) "the generator's line"
+        Send Assert (srIsDUFUpdateLine("    //CREATED BY: 'duf update code generator'"))           "indented, any case"
+        Send AssertFalse (srIsDUFUpdateLine('Move "' + "// Created by: 'DUF Update Code Generator'" + '" to sText')) "not in code"
+        Send AssertFalse (srIsDUFUpdateLine("//  ***  The Database Update Framework (DUF) ***"))   "the title line alone"
+        Send AssertFalse (srIsDUFUpdateFile(&asCode))                                               "no lines"
+
+        Move "//  ***  The Database Update Framework (DUF) ***" to asCode[0]
+        Move "// Created by: 'DUF Update Code Generator'. Created: 2023-12-22 15:21:17,821" to asCode[1]
+        Move "Use cDbUpdateVersion.pkg" to asCode[2]
+        Send Assert (srIsDUFUpdateFile(&asCode))                                                    "the second line, as the generator writes it"
+
+        Move "Use cDbUpdateVersion.pkg" to asCode[1]
+        Move "" to asCode[2]
+        Move "" to asCode[3]
+        Move "// Created by: 'DUF Update Code Generator'" to asCode[4]
+        Send AssertFalse (srIsDUFUpdateFile(&asCode))                                               "only the first three lines count"
+    End_Procedure
+
 End_Object

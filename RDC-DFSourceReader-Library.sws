@@ -12,7 +12,7 @@
         "df-min": 26.0,
         "icon": "RDC-Mark.svg",
         "license": "MIT",
-        "version": "0.2.1"
+        "version": "0.2.2"
     },
     "workspaceName": "DFSourceReader"
 }
