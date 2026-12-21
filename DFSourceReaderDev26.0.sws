@@ -1,12 +1,19 @@
-[Properties]
-Version=26.0
-[WorkspacePaths]
-ConfigFile=.\Programs\ConfigDev.ws
-[Conditionals]
-Is$WebApp=False
-Is$Win64=True
-[Projects]
-Project0=UnitTests.src
-[Libraries]
-Lib1=..\DFUnit\RDC-DFUnit-Library.sws
-Lib2=..\vwin32fh\StudioLibrary\vWin32fh-Library-DF26.0.sws
+{
+    "dependencies": [
+        "../DFUnit/RDC-DFUnit-Library.sws",
+        "../vwin32fh/StudioLibrary/vWin32fh-Library-DF26.0.sws"
+    ],
+    "description": "DFSourceReader - unit tests",
+    "df": 26.0,
+    "paths": {
+        "appSrc": [
+            "Tests",
+            "AppSrc"
+        ],
+        "configFile": "Programs/ConfigDev.ws",
+        "fileList": "DummyFilelist.cfg"
+    },
+    "projects": [
+        "UnitTests.src"
+    ]
+}
