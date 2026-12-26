@@ -501,10 +501,29 @@ End_Function
 // Returns True when ucaFile holds bytes to decode; False on an empty or unreadable file, or when
 // nothing follows the BOM - the caller then returns its (still empty) String[]. iRFFileSize, iRead,
 // bHasBom and iStart come back ByRef; ucaFile is ByRef so the file bytes are never copied.
+//
+// iRead and iRFFileSize come back as what was READ, not what was measured: see _rfReadMeasuredFileBytes.
 Function _rfReadFileBytes Global String sFilePath Integer iMaxBytes UChar[] ByRef ucaFile Integer ByRef iRFFileSize Integer ByRef iRead Boolean ByRef bHasBom Integer ByRef iStart Returns Boolean
-    Integer iChannel
-
+    Boolean bOk
     Move (rfFileSize(sFilePath)) to iRFFileSize
+    Get _rfReadMeasuredFileBytes sFilePath iMaxBytes (&ucaFile) (&iRFFileSize) (&iRead) (&bHasBom) (&iStart) to bOk
+    Function_Return bOk
+End_Function
+
+// The read half of _rfReadFileBytes: iRFFileSize comes IN as the size measured before the file was
+// opened, and goes OUT as the size the read found. A separate function so a test can hand it a measured
+// size larger than the file - the one way to simulate a file that shrinks between the two steps.
+//
+// A FILE CAN SHRINK BETWEEN THE MEASURING AND THE READING (2026-12-26). Another program rewrites it -
+// DFUnitTestBuilder read a progress file the test program rewrites before each test. Read_Block then
+// returns fewer bytes than asked for, and with iRead still at the measured size the callers loop to
+// iRead and index past the end of ucaFile: error 4509 "Referenced Array Index Out of Bounds". So iRead
+// is set to the bytes actually read, and a short read - one that hit the end of the file - also sets
+// iRFFileSize, the bound rfReadEncodedFileLines walks and rfReadEncodedFileHead's trim compares with.
+// A file that GREW is read to its measured size, as before.
+Function _rfReadMeasuredFileBytes Global String sFilePath Integer iMaxBytes UChar[] ByRef ucaFile Integer ByRef iRFFileSize Integer ByRef iRead Boolean ByRef bHasBom Integer ByRef iStart Returns Boolean
+    Integer iChannel iWant
+
     If (iRFFileSize <= 0) ;
         Function_Return False
     Move (rfFileHasBOM(sFilePath)) to bHasBom
@@ -520,9 +539,15 @@ Function _rfReadFileBytes Global String sFilePath Integer iMaxBytes UChar[] ByRe
         Send Seq_Release_Channel iChannel
         Function_Return False
     End
-    Read_Block channel iChannel ucaFile iRead
+    Move iRead to iWant
+    Read_Block channel iChannel ucaFile iWant
     Close_Input channel iChannel
     Send Seq_Release_Channel iChannel
+
+    // The bytes actually read: fewer than iWant when the file shrank after it was measured.
+    Move (SizeOfArray(ucaFile)) to iRead
+    If (iRead < iWant) ;
+        Move iRead to iRFFileSize
 
     // Skip the 3-byte UTF-8 BOM so the callers never decode it into asLines[0]. Keyed on the BOM, NOT on the
     // decode: a forced-UTF-8 file without a BOM starts at byte 0.
@@ -915,6 +940,8 @@ Function rfReadEncodedFileAsString Global String sFilePath Returns String
     Read_Block channel iChannel ucaFile iRFFileSize
     Close_Input channel iChannel
     Send Seq_Release_Channel iChannel
+    // The bytes actually read: fewer when the file shrank after it was measured (see _rfReadMeasuredFileBytes).
+    Move (SizeOfArray(ucaFile)) to iRFFileSize
 
     // No BOM: treat the bytes as CP850/OEM (redirected console output) and
     // decode the whole buffer in one pass - no copy needed.

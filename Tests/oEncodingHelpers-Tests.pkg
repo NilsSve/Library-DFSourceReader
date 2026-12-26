@@ -658,4 +658,75 @@ Object oEncodingHelpers is a cTestFixture
         Move (rfDeleteFile(sTempFile)) to iVoid
     End_Procedure
 
+    // A FILE THAT SHRANK BETWEEN THE MEASURING AND THE READING (2026-12-26): another program rewrote it.
+    // Handing the read half a measured size 100 bytes larger than the file is that moment, made to happen
+    // on every run. iRead stayed at the measured size, and rfReadToolOutputLines looped to it past the end
+    // of the bytes: error 4509. Both sizes must come back as the bytes that are there.
+    {Published = True}
+    { Description = "A file that shrank after it was measured comes back as the bytes that are there" }
+    Procedure ShrunkFile_ReadsOnlyTheBytesThatAreThere
+        Boolean bOk bHasBom
+        Integer iVoid iActual iRFFileSize iRead iStart
+        String sDataPath sTempFile
+        UChar[] ucaFile
+        Move (srTestFolder()) to sDataPath
+        Move (sDataPath + "_EncTest.tmp") to sTempFile
+        Get WriteBytesToFile (ToolOutputBytes(Self)) sTempFile to bOk
+        Send Assert bOk
+        Move (rfFileSize(sTempFile)) to iActual
+        Move (iActual + 100) to iRFFileSize
+        Get _rfReadMeasuredFileBytes sTempFile 0 (&ucaFile) (&iRFFileSize) (&iRead) (&bHasBom) (&iStart) to bOk
+        Send Assert bOk
+        Send AssertIAreEqual iActual (SizeOfArray(ucaFile))
+        Send AssertIAreEqual iActual iRead
+        Send AssertIAreEqual iActual iRFFileSize
+        Move (rfDeleteFile(sTempFile)) to iVoid
+    End_Procedure
+
+    // The positive control for the test above: a capped read is NOT a shrunk file - it asked for fewer
+    // bytes and got them - so the measured size stays, and rfReadEncodedFileHead still trims to the last LF.
+    {Published = True}
+    { Description = "A capped read keeps the measured size: it is not mistaken for a shrunk file" }
+    Procedure CappedRead_KeepsTheMeasuredSize
+        Boolean bOk bHasBom
+        Integer iVoid iActual iRFFileSize iRead iStart
+        String sDataPath sTempFile
+        UChar[] ucaFile
+        Move (srTestFolder()) to sDataPath
+        Move (sDataPath + "_EncTest.tmp") to sTempFile
+        Get WriteBytesToFile (ToolOutputBytes(Self)) sTempFile to bOk
+        Send Assert bOk
+        Move (rfFileSize(sTempFile)) to iActual
+        Get _rfReadFileBytes sTempFile 5 (&ucaFile) (&iRFFileSize) (&iRead) (&bHasBom) (&iStart) to bOk
+        Send Assert bOk
+        Send AssertIAreEqual 5 iRead
+        Send AssertIAreEqual iActual iRFFileSize
+        Move (rfDeleteFile(sTempFile)) to iVoid
+    End_Procedure
+
+    // A normal read through every reader built on _rfReadFileBytes still gives the lines that were written.
+    {Published = True}
+    { Description = "rfReadEncodedFileLines, rfReadEncodedFileHead and rfReadToolOutputLines read the lines written" }
+    Procedure NormalRead_EveryReaderGivesTheSameLines
+        Boolean bOk bEnds
+        Integer iVoid
+        String sDataPath sTempFile
+        String[] asWrite asRead
+        Move (srTestFolder()) to sDataPath
+        Move (sDataPath + "_EncTest.tmp") to sTempFile
+        Move "Use SQL.pkg"   to asWrite[0]
+        Move ""              to asWrite[1]
+        Move "Set x to True" to asWrite[2]
+        Get rfWriteEncodedFileFromStringArrayEx (&asWrite) sTempFile C_NewLine False True to bOk
+        Send Assert bOk
+        Move (rfReadEncodedFileLines(sTempFile, False, &bEnds)) to asRead
+        Send AssertArrayAreEqual asWrite asRead
+        Send Assert bEnds
+        Move (rfReadEncodedFileHead(sTempFile, 4096)) to asRead
+        Send AssertArrayAreEqual asWrite asRead
+        Move (rfReadToolOutputLines(sTempFile)) to asRead
+        Send AssertArrayAreEqual asWrite asRead
+        Move (rfDeleteFile(sTempFile)) to iVoid
+    End_Procedure
+
 End_Object
