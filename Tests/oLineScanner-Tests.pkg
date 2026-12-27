@@ -159,6 +159,45 @@ Object oLineScanner_Tests is a cTestFixture
         Send Assert (srIsCOMProxyFile(&asCode))                                                     "the first line"
     End_Procedure
 
+    // The older form (0.2.4): "// CLSID: {...}" in the first five lines, and a class of a COM proxy's kind in the first ten
+    {Published = True}
+    Procedure Test_COMProxyFile_Older_Form
+        String[] asCode asNone
+
+        Send Assert (srIsCOMProxyCLSIDLine("// CLSID: {2077C1B5-FBD0-40DF-B7AA-E07CBA589CB0}"))   "the CLSID comment"
+        Send Assert (srIsCOMProxyCLSIDLine("  //clsid:{2077C1B5}"))                                "indented, any case, no space"
+        Send AssertFalse (srIsCOMProxyCLSIDLine("Move '// CLSID: {x}' to sText"))                  "not in code"
+        Send AssertFalse (srIsCOMProxyCLSIDLine("// CLSID of the control"))                        "no CLSID: with a brace"
+
+        Move "Use FlexCom20.pkg" to asCode[0]
+        Move "" to asCode[1]
+        Move "// CLSID: {2077C1B5-FBD0-40DF-B7AA-E07CBA589CB0}" to asCode[2]
+        Move "// IChilkatXml Interface v9.5.0" to asCode[3]
+        Move "Class cComIChilkatXml is a Mixin" to asCode[4]
+        Send Assert (srIsCOMProxyFile(&asCode))                                                     "a Mixin after the CLSID line"
+        Move "Class cComChilkatXml is a cComActiveXControl" to asCode[4]
+        Send Assert (srIsCOMProxyFile(&asCode))                                                     "a cComActiveXControl"
+        Move "Class cComChilkatXml is a cComAutomationObject" to asCode[4]
+        Send Assert (srIsCOMProxyFile(&asCode))                                                     "a cComAutomationObject"
+        Move "Class cOrder is a cObject" to asCode[4]
+        Send AssertFalse (srIsCOMProxyFile(&asCode))                                                "a class of another kind"
+
+        Move asNone to asCode
+        Move "Use FlexCom20.pkg" to asCode[0]
+        Move "Class cComIChilkatXml is a Mixin" to asCode[1]
+        Send AssertFalse (srIsCOMProxyFile(&asCode))                                                "no CLSID line"
+
+        Move asNone to asCode
+        Move "Use FlexCom20.pkg" to asCode[0]
+        Move "" to asCode[1]
+        Move "" to asCode[2]
+        Move "" to asCode[3]
+        Move "" to asCode[4]
+        Move "// CLSID: {2077C1B5}" to asCode[5]
+        Move "Class cComIChilkatXml is a Mixin" to asCode[6]
+        Send AssertFalse (srIsCOMProxyFile(&asCode))                                                "the CLSID line after the first five"
+    End_Procedure
+
     {Published = True}
     Procedure Test_DUFUpdateFile
         String[] asCode
